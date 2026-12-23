@@ -1,5 +1,6 @@
 import sys
 import os
+import warnings
 import openpyxl
 from openpyxl import load_workbook
 from dotenv import load_dotenv  # .envを読み込むためのライブラリ
@@ -13,7 +14,14 @@ def read_excel(file_path):
     if ext not in valid_extensions:
         raise ValueError(f"Unsupported file format: {ext}; please use xlsx, xlsm, xltx, or xltm.")
 
-    wb = load_workbook(file_path)
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message="Data Validation extension is not supported and will be removed",
+            category=UserWarning,
+            module=r"openpyxl\.worksheet\._reader",
+        )
+        wb = load_workbook(file_path)
     sheets_data = {}
     for sheet_name in wb.sheetnames:
         # シート名が指定したプレフィックスで始まるかチェック

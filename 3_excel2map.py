@@ -10,9 +10,9 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 # dotenv: 設定のための環境変数管理
 load_dotenv()
 SHEET_BLACKLIST = [
-    prefix.strip()
-    for prefix in os.getenv("3_SHEET_NAME_BLACKLIST", "").split(",")
-    if prefix.strip()
+    keyword.strip()
+    for keyword in os.getenv("3_SHEET_NAME_BLACKLIST", "").split(",")
+    if keyword.strip()
 ]
 DATA_ROW_START = int(os.getenv("3_DATA_ROW_START", "6"))
 
@@ -647,10 +647,12 @@ if __name__ == "__main__":
     os.makedirs(output_folder, exist_ok=True)
     output_tfvars_file = os.path.join(output_folder, "terraform.tfvars")
 
-    # ブラックリストに一致するシートを除外して処理
+    # 非表示シートとブラックリストの文字列を含むシートを除外して処理
     wb = openpyxl.load_workbook(excel_file_path)
     for sheet_name in wb.sheetnames:
-        if any(sheet_name.startswith(prefix) for prefix in SHEET_BLACKLIST):
+        if wb[sheet_name].sheet_state != "visible" or any(
+            keyword in sheet_name for keyword in SHEET_BLACKLIST
+        ):
             continue
         print(f"Converting {sheet_name} sheet to terraform.tfvars")
         excel_to_tfvars(excel_file_path, sheet_name, output_tfvars_file)
