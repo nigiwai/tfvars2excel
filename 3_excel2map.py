@@ -9,7 +9,11 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 # openpyxl: Excelファイル操作ライブラリ
 # dotenv: 設定のための環境変数管理
 load_dotenv()
-SHEET_PREFIXES = os.getenv("3_SHEET_NAME_PREFIXES").split(",")
+SHEET_BLACKLIST = [
+    prefix.strip()
+    for prefix in os.getenv("3_SHEET_NAME_BLACKLIST", "").split(",")
+    if prefix.strip()
+]
 DATA_ROW_START = int(os.getenv("3_DATA_ROW_START", "6"))
 
 
@@ -34,8 +38,13 @@ def pretty_format_tf(value: Any, indent: int = 0) -> str:
             return "{}"
         lines = []
         for k, v in value.items():
-            key_str = k if k.isidentifier() else json.dumps(k, ensure_ascii=False)
-            lines.append(f"{spaces}  {key_str} = {pretty_format_tf(v, indent+1)}")
+            key_str = (
+                k if k.isidentifier()
+                else json.dumps(k, ensure_ascii=False)
+            )
+            lines.append(
+                f"{spaces}  {key_str} = {pretty_format_tf(v, indent + 1)}"
+            )
         return "{\n" + "\n".join(lines) + f"\n{spaces}}}"
     elif isinstance(value, list):
         if not value:
@@ -70,7 +79,6 @@ def pretty_format_map(value: Any, key_string: str = "key", indent: int = 0) -> s
     戻り値:
         フォーマットされたマップ文字列
     """
-    spaces = "  " * indent
     if isinstance(value, list):
         new_dict = {}
         for i, item in enumerate(value, start=1):
@@ -129,7 +137,8 @@ def convert(elem_type: str, val: Any) -> Any:
     elif elem_type == "list":
         if val is None:
             return []
-        return [item.strip() for item in val.split(",")]
+        # 数値など文字列以外の値も str() で文字列に変換して list(string) を保証する
+        return [item.strip() for item in str(val).split(",")]
     elif elem_type == "list(object)":
         if val is None:
             return []
@@ -207,13 +216,12 @@ def format_value(
         # Noneの場合は {}
         if value is None:
             return "{}"
-        key_str = object_defs.get(field, {}).get("key", field) if object_defs else field
+        key_str = (
+            object_defs.get(field, {}).get("key", field)
+            if object_defs
+            else field
+        )
         return pretty_format_map(value, key_str, 2)
-    elif typ == "object2":
-        # object2型は特別なフォーマット処理を行う
-        if value is None:
-            return "{}"
-        return _parse_object2_data(value)
     else:
         raise ValueError(f"Unsupported type: {typ}")
 
@@ -449,7 +457,7 @@ def excel_to_tfvars(
                             if "." in str(cell_value)
                             else int(cell_value)
                         )
-                    except:
+                    except (ValueError, TypeError):
                         converted_value = cell_value
 
                 # ブール値の厳密な検証
@@ -462,11 +470,15 @@ def excel_to_tfvars(
                         )
                     converted_value = cell_value.strip().lower() == "true"
                 elif col_type == "list":
-                    converted_value = (
-                        cell_value.splitlines()
-                        if (isinstance(cell_value, str) and "\n" in cell_value)
-                        else [cell_value]
-                    )
+                    # 数値など文字列以外のセル値も str() で変換して list(string) を保証する
+                    if isinstance(cell_value, str) and "\n" in cell_value:
+                        converted_value = [
+                            v.strip()
+                            for v in cell_value.splitlines()
+                            if v.strip()
+                        ]
+                    else:
+                        converted_value = [str(cell_value)]
                 # 新しいobject2型の処理
                 elif col_type == "object2":
                     converted_value = _parse_object2_data(cell_value)
@@ -545,7 +557,7 @@ def excel_to_tfvars(
         # 変更: 参照先の値を参照元のmapsにネストして結合する
         for src_hdr, dest_list in ref_header_map.items():
             for dest_hdr in dest_list:
-                if src_hdr in {h for h in headers} and dest_hdr in {h for h in headers}:
+                if src_hdr in headers and dest_hdr in headers:
                     if (
                         src_hdr in row_values
                         and dest_hdr in row_values
@@ -603,7 +615,6 @@ def excel_to_tfvars(
                             row_values[src_hdr] = src_val
                     row_values.pop(dest_hdr, None)
         tfvars_data_map[row_key] = row_values
-    # 各ヘッダーの型情報をマッピング（先頭列以外）
 
     # tfvarsファイルとして出力（Terraformの各typeをシンプルに処理）
     mode = "a" if os.path.exists(output_filepath) else "w"
@@ -636,9 +647,10 @@ if __name__ == "__main__":
     os.makedirs(output_folder, exist_ok=True)
     output_tfvars_file = os.path.join(output_folder, "terraform.tfvars")
 
-    # 設定されたプレフィックスに一致するシートを処理
+    # ブラックリストに一致するシートを除外して処理
     wb = openpyxl.load_workbook(excel_file_path)
     for sheet_name in wb.sheetnames:
-        if any(sheet_name.startswith(prefix) for prefix in SHEET_PREFIXES):
-            print(f"Converting {sheet_name} sheet to terraform.tfvars")
-            excel_to_tfvars(excel_file_path, sheet_name, output_tfvars_file)
+        if any(sheet_name.startswith(prefix) for prefix in SHEET_BLACKLIST):
+            continue
+        print(f"Converting {sheet_name} sheet to terraform.tfvars")
+        excel_to_tfvars(excel_file_path, sheet_name, output_tfvars_file)
