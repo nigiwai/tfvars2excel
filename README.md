@@ -24,13 +24,15 @@ tfvarsファイルとExcelファイルの相互変換を行います。また、
     pip install -r requirements.txt
     ```
 
-3. `.env`ファイルを作成し、対象のシート名を指定します:
+3. 必要に応じて`.env`ファイルを作成し、処理対象から除外するシート名のプレフィックスを指定します:
 
     ```env
     1_SHEET_NAME_PREFIXES='ヒアリングシート'
     2_BAN_WORDS=azurerm,General
-    3_SHEET_NAME_PREFIXES=apcol,netcol,natcol,windows_vms,tags,ip_groups
+    3_SHEET_NAME_BLACKLIST=template,README
     ```
+
+`3_excel2map.py`は、`3_SHEET_NAME_BLACKLIST`に指定したプレフィックスに一致するシートを除外し、それ以外のシートをすべて処理します。未設定または空の場合は、すべてのシートを処理します。
 
 ## 使用方法
 
